@@ -1,12 +1,10 @@
-// مسیرهای حساب کاربری
+// مسیرهای حساب کاربری (ورود/ثبت‌نام/مشخصات)
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { hashPassword, verifyPassword, signToken, requireAuth } from '../lib/auth.js';
-import { ensureUserRollover } from '../lib/rollover.js';
 import { tehranTodayIso } from '../lib/date.js';
 
 const r = Router();
-const TZ_DAY = `(created_at AT TIME ZONE 'Asia/Tehran')::date`;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 r.post('/register', async (req, res, next) => {
@@ -18,8 +16,7 @@ r.post('/register', async (req, res, next) => {
     const em = String(email).trim().toLowerCase();
     try {
       const ins = await pool.query(
-        `INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3)
-         RETURNING id, name, email, avatar, avatars_owned, xp, streak, best_streak, freeze_credits, daily_goal_xp`,
+        `INSERT INTO users (name, email, password_hash) VALUES ($1,$2,$3) RETURNING id, name, email, created_at`,
         [String(name).trim(), em, hashPassword(password)]
       );
       res.json({ token: signToken(ins.rows[0].id), user: ins.rows[0] });
@@ -41,7 +38,7 @@ r.post('/login', async (req, res, next) => {
     if (!u || !verifyPassword(password, u.password_hash)) {
       return res.status(401).json({ error: 'ایمیل یا گذرواژه اشتباه است.' });
     }
-    res.json({ token: signToken(u.id), user: { id: u.id, name: u.name, email: u.email, avatar: u.avatar, avatars_owned: u.avatars_owned, xp: u.xp, streak: u.streak, best_streak: u.best_streak, freeze_credits: u.freeze_credits, daily_goal_xp: u.daily_goal_xp } });
+    res.json({ token: signToken(u.id), user: { id: u.id, name: u.name, email: u.email, created_at: u.created_at } });
   } catch (e) {
     next(e);
   }
@@ -49,33 +46,15 @@ r.post('/login', async (req, res, next) => {
 
 r.get('/me', requireAuth, async (req, res, next) => {
   try {
-    await ensureUserRollover(req.uid);
-    const u = (
-      await pool.query(
-        `SELECT id,name,email,avatar,avatars_owned,xp,streak,best_streak,freeze_credits,daily_goal_xp
-         FROM users WHERE id=$1`,
-        [req.uid]
-      )
-    ).rows[0];
+    const u = (await pool.query(`SELECT id, name, email, created_at FROM users WHERE id=$1`, [req.uid])).rows[0];
     if (!u) return res.status(401).json({ error: 'حساب پیدا نشد.' });
-    const todayXp = Number(
-      (await pool.query(`SELECT COALESCE(SUM(xp_earned),0) s FROM study_sessions WHERE user_id=$1 AND ${TZ_DAY} = $2::date`, [req.uid, tehranTodayIso()])).rows[0].s
-    );
-    const due = (await pool.query(`SELECT COUNT(*)::int c FROM flashcards WHERE user_id=$1 AND next_review_date <= $2::date`, [req.uid, tehranTodayIso()])).rows[0].c;
-    res.json({ user: u, todayXp, dueCards: due });
-  } catch (e) {
-    next(e);
-  }
-});
-
-r.patch('/me', requireAuth, async (req, res, next) => {
-  try {
-    const { avatar } = req.body || {};
-    const u = (await pool.query(`SELECT avatars_owned FROM users WHERE id=$1`, [req.uid])).rows[0];
-    const owned = u.avatars_owned || [];
-    if (!owned.includes(avatar)) return res.status(422).json({ error: 'این آواتار هنوز خریده نشده است.' });
-    await pool.query(`UPDATE users SET avatar=$2 WHERE id=$1`, [req.uid, avatar]);
-    res.json({ ok: true, avatar });
+    const due = (
+      await pool.query(`SELECT COUNT(*)::int c FROM flashcards WHERE user_id=$1 AND next_review_date <= $2::date`, [
+        req.uid,
+        tehranTodayIso(),
+      ])
+    ).rows[0].c;
+    res.json({ user: u, dueCards: due });
   } catch (e) {
     next(e);
   }
