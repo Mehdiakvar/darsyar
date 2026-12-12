@@ -1,0 +1,23 @@
+{
+  "name": "darsyar",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "درسیار — دستیار مطالعه برای دانشجویان همه رشته‌ها (بدون هوش مصنوعی)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "build:client": "npm --prefix client install && npm --prefix client run build",
+    "test": "node scripts/test-logic.js",
+    "midnight": "node scripts/midnight.js",
+    "seed": "node scripts/seed-demo.js",
+    "test:api": "node scripts/integration-test.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "pg": "^8.12.0"
+  }
+}
